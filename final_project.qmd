@@ -140,6 +140,90 @@ gss_design <- svydesign(
 
 analysis_design <- subset(gss_design, complete_case)
 ```
+
+```{r}
+#| label: tbl-sample
+#| tbl-cap: "Characteristics of the analysis sample by happiness. Counts are unweighted; percentages, means, and SDs use the survey weights."
+
+sample_data <- analysis_design$variables |>
+  mutate(weight = weights(analysis_design))
+
+# Weighted mean (SD) for a numeric variable
+describe_numeric <- function(variable, label) {
+  summarise_one <- function(df) {
+    m <- weighted.mean(df[[variable]], df$weight)
+    s <- sqrt(weighted.mean((df[[variable]] - m)^2, df$weight))
+    sprintf("%.1f (%.1f)", m, s)
+  }
+  tibble(
+    Characteristic = label,
+    `Not too happy` = summarise_one(filter(sample_data, happiness == "Not too happy")),
+    Happy = summarise_one(filter(sample_data, happiness == "Happy")),
+    Overall = summarise_one(sample_data)
+  )
+}
+
+# n (weighted %) for each level of a categorical variable
+describe_factor <- function(variable, label) {
+  summarise_level <- function(df, level) {
+    in_level <- df[[variable]] == level
+    sprintf("%d (%.1f%%)", sum(in_level),
+            100 * sum(df$weight[in_level]) / sum(df$weight))
+  }
+  levels_rows <- map_dfr(levels(sample_data[[variable]]), function(level) {
+    tibble(
+      Characteristic = paste0("\\quad ", level),
+      `Not too happy` = summarise_level(filter(sample_data, happiness == "Not too happy"), level),
+      Happy = summarise_level(filter(sample_data, happiness == "Happy"), level),
+      Overall = summarise_level(sample_data, level)
+    )
+  })
+  bind_rows(
+    tibble(Characteristic = label, `Not too happy` = "", Happy = "", Overall = ""),
+    levels_rows
+  )
+}
+
+sample_table <- bind_rows(
+  tibble(
+    Characteristic = "Respondents (n)",
+    `Not too happy` = as.character(sum(sample_data$happiness == "Not too happy")),
+    Happy = as.character(sum(sample_data$happiness == "Happy")),
+    Overall = as.character(nrow(sample_data))
+  ),
+  describe_numeric("income_10k", "Family income (\\$10,000s), mean (SD)"),
+  describe_factor("marital_status", "Marital status, n (\\%)"),
+  describe_factor("health_status", "Self-rated health, n (\\%)"),
+  describe_numeric("age", "Age (years), mean (SD)"),
+  describe_numeric("educ", "Education (years), mean (SD)"),
+  describe_numeric("childs", "Number of children, mean (SD)"),
+  describe_factor("sex_group", "Sex, n (\\%)"),
+  describe_factor("race_group", "Race, n (\\%)"),
+  describe_factor("census_region", "Census region, n (\\%)"),
+  describe_factor("work_status", "Work status, n (\\%)")
+)
+
+sample_table |>
+  mutate(across(-Characteristic, ~ str_replace_all(.x, "%", "\\\\%"))) |>
+  kable(booktabs = TRUE, escape = FALSE, align = "lrrr")
+
+# Numbers used in the text below
+weighted_pct <- function(df, condition) {
+  100 * sum(df$weight[condition]) / sum(df$weight)
+}
+unhappy_data <- filter(sample_data, happiness == "Not too happy")
+happy_data   <- filter(sample_data, happiness == "Happy")
+
+pct_happy_overall   <- weighted_pct(sample_data, sample_data$happiness == "Happy")
+income_unhappy      <- weighted.mean(unhappy_data$income_10k, unhappy_data$weight)
+income_happy        <- weighted.mean(happy_data$income_10k, happy_data$weight)
+married_unhappy     <- weighted_pct(unhappy_data, unhappy_data$marital_status == "Married")
+married_happy       <- weighted_pct(happy_data, happy_data$marital_status == "Married")
+poorfair_unhappy    <- weighted_pct(unhappy_data, unhappy_data$health_status %in% c("Fair", "Poor"))
+poorfair_happy      <- weighted_pct(happy_data, happy_data$health_status %in% c("Fair", "Poor"))
+```
+
+@tbl-sample describes the `r format(nrow(sample_data), big.mark = ",")` people in our analysis. After weighting, about `r round(pct_happy_overall)`% of them said they were happy. The two groups look different in a few ways. People who were not too happy had lower family incomes on average (about \$`r round(income_unhappy * 10)`k vs. \$`r round(income_happy * 10)`k). Only `r round(married_unhappy)`% of them were married, compared with `r round(married_happy)`% of happy people. They were also much more likely to rate their health as fair or poor (`r round(poorfair_unhappy)`% vs. `r round(poorfair_happy)`%). These are raw differences, so they don't account for the fact that income, marriage, and health are related to each other. The regression model below does that.
 ```{r}
 happiness_by_marriage <- svyby(
   ~happy_bin,
@@ -474,6 +558,80 @@ kable(
 )
 ```
 Holding the other predictors constant, each additional $10,000 in inflation-adjusted family income was associated with an odds ratio for happiness of 1.012 among married adults (95% CI: 0.959–1.068; p = 0.661) and 1.005 among unmarried adults (95% CI: 0.946–1.067; p = 0.873). Both confidence intervals included 1, providing no clear evidence of an income association within either group. The interaction test also provided no clear evidence that the income association differed by marital status (p = 0.842).
+
+```{r}
+#| label: fig-pred-prob
+#| fig-cap: "Predicted probability of being happy across family income, by marital status. Lines are averaged over everyone in the analysis sample; shaded bands are 95% confidence intervals."
+#| fig-width: 6.5
+#| fig-height: 3.8
+
+# For each income value and marital status, give everyone in the sample that
+# income and marital status, keep their other characteristics as they are,
+# and take the weighted average of their predicted probabilities. The CI uses
+# the delta method with the survey-adjusted covariance matrix.
+
+model_terms <- delete.response(terms(happiness_model))
+beta <- coef(happiness_model)
+beta_vcov <- vcov(happiness_model)
+pred_weights <- weights(analysis_design) / sum(weights(analysis_design))
+
+average_prediction <- function(income, marital) {
+  # .env$ makes sure we use the function arguments, not the raw `marital`
+  # column that is also in the data
+  new_data <- sample_data |>
+    mutate(
+      income_10k = .env$income,
+      marital_status = factor(.env$marital,
+                              levels = levels(sample_data$marital_status))
+    )
+  X <- model.matrix(model_terms, new_data)
+  p <- plogis(as.vector(X %*% beta))
+  gradient <- colSums(pred_weights * p * (1 - p) * X)
+  se <- sqrt(as.numeric(t(gradient) %*% beta_vcov %*% gradient))
+  estimate <- sum(pred_weights * p)
+  tibble(income_10k = income, marital_status = marital,
+         estimate = estimate,
+         lower = estimate - 1.96 * se,
+         upper = estimate + 1.96 * se)
+}
+
+income_grid <- seq(0, max(sample_data$income_10k), length.out = 40)
+
+predicted_happiness <- expand_grid(
+  income = income_grid,
+  marital = levels(sample_data$marital_status)
+) |>
+  pmap_dfr(average_prediction)
+
+ggplot(predicted_happiness,
+       aes(x = income_10k * 10, y = 100 * estimate,
+           color = marital_status, fill = marital_status)) +
+  geom_ribbon(aes(ymin = 100 * lower, ymax = 100 * upper),
+              alpha = 0.15, color = NA) +
+  geom_line(linewidth = 1) +
+  scale_x_continuous(labels = scales::label_dollar(suffix = "k")) +
+  labs(
+    x = "Family income (inflation-adjusted, thousands of dollars)",
+    y = "Predicted happy (%)",
+    color = "Marital status",
+    fill = "Marital status"
+  ) +
+  theme(legend.position = "bottom")
+
+# Numbers used in the text below
+pred_at <- function(income, marital) {
+  predicted_happiness |>
+    filter(marital_status == marital) |>
+    slice_min(abs(income_10k - income), n = 1) |>
+    pull(estimate)
+}
+married_low      <- 100 * pred_at(2, "Married")
+married_high     <- 100 * pred_at(10, "Married")
+not_married_low  <- 100 * pred_at(2, "Not married")
+not_married_high <- 100 * pred_at(10, "Not married")
+```
+
+@fig-pred-prob shows what the model predicts once we hold the other variables fixed. The two lines are almost flat. Going from about \$20k to \$100k in family income, the predicted share of happy people only moves from `r round(married_low)`% to `r round(married_high)`% for married people, and from `r round(not_married_low)`% to `r round(not_married_high)`% for unmarried people. The two lines also run roughly parallel, which matches the interaction test above: income doesn't seem to matter more for one group than the other. The bigger gap is between the groups. At every income level, married people have a higher predicted chance of being happy. The bands get wider at the top of the income range because fewer people have incomes that high, and the GSS caps family income at about \$139k.
 
 ```{r}
 category_counts <- analysis_design$variables |>
