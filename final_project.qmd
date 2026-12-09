@@ -501,6 +501,89 @@ ggplot(
 Survey-weighted observed and predicted happiness percentages were generally close across ten groups of fitted probabilities, with some discrepancies. This suggests reasonable agreement within the analysis sample, but does not establish predictive performance on new data.
 
 ```{r}
+#| label: fig-cooks
+#| fig-cap: "Cook's distance for each respondent in the main model. The ten respondents with the largest values are shown in orange. All values are far below 0.5, the level at which a respondent is worth a closer look."
+#| fig-width: 6.5
+#| fig-height: 3
+
+# Cook's distance for each respondent
+cooks_data <- analysis_design$variables |>
+  mutate(
+    cooks = as.numeric(cooks.distance(happiness_model)),
+    respondent = row_number(),
+    top_ten = rank(-cooks) <= 10
+  )
+
+ggplot(cooks_data, aes(x = respondent, y = cooks, color = top_ten)) +
+  geom_point(size = 0.8) +
+  scale_color_manual(values = c("FALSE" = "gray60", "TRUE" = "darkorange")) +
+  labs(
+    x = "Respondent",
+    y = "Cook's distance",
+    subtitle = paste("Largest Cook's distance:", sprintf("%.3f", max(cooks_data$cooks)))
+  ) +
+  theme(legend.position = "none")
+```
+
+```{r}
+#| label: tbl-influence
+#| tbl-cap: "Main results with all respondents and without the ten respondents with the largest Cook's distance. Odds ratios (OR) are shown with 95% confidence intervals."
+
+# Refitting the model without the ten most influential respondents
+reduced_design <- subset(
+  update(analysis_design, top_influence = cooks_data$top_ten),
+  !top_influence
+)
+
+reduced_model <- svyglm(
+  formula(happiness_model),
+  design = reduced_design,
+  family = quasibinomial()
+)
+
+# Odds ratio with 95% CI from a combination of coefficients
+or_with_ci <- function(model, combination) {
+  combined <- svycontrast(model, combination)
+  critical <- qt(0.975, df = model$df.residual)
+  estimate <- as.numeric(coef(combined))
+  se <- as.numeric(SE(combined))
+  sprintf(
+    "%.3f (%.3f to %.3f)",
+    exp(estimate), exp(estimate - critical * se), exp(estimate + critical * se)
+  )
+}
+
+married_income <- c("income_10k" = 1)
+unmarried_income <- c("income_10k" = 1, "income_10k:marital_statusNot married" = 1)
+not_married <- c("marital_statusNot married" = 1)
+
+influence_table <- tibble(
+  Result = c(
+    "Income OR per \\$10,000, married",
+    "Income OR per \\$10,000, not married",
+    "Not married vs married OR (at zero income)",
+    "Interaction p-value (income by marital status)"
+  ),
+  `All respondents` = c(
+    or_with_ci(happiness_model, married_income),
+    or_with_ci(happiness_model, unmarried_income),
+    or_with_ci(happiness_model, not_married),
+    sprintf("%.3f", regTermTest(happiness_model, ~income_10k:marital_status)$p)
+  ),
+  `Without ten most influential` = c(
+    or_with_ci(reduced_model, married_income),
+    or_with_ci(reduced_model, unmarried_income),
+    or_with_ci(reduced_model, not_married),
+    sprintf("%.3f", regTermTest(reduced_model, ~income_10k:marital_status)$p)
+  )
+)
+
+kable(influence_table, booktabs = TRUE, escape = FALSE, align = "lrr")
+```
+
+@fig-cooks shows Cook's distance for each respondent in the main model. The largest value was 0.012, far below 0.5, so no single respondent had a large effect on the model. As a further check, we refitted the model without the ten respondents with the largest Cook's distance (@tbl-influence). The income odds ratios rose slightly, from 1.012 to 1.049 for married respondents and from 1.005 to 1.040 for unmarried respondents, but both confidence intervals still included 1 (0.994 to 1.108 and 0.989 to 1.094). The odds ratio comparing unmarried with married respondents was almost unchanged (0.407 vs. 0.406), and the interaction was still not significant (p = 0.809). Our conclusions therefore do not depend on a small number of respondents.
+
+```{r}
 unmarried_design <- update(
   analysis_design,
   marital_status = relevel(
