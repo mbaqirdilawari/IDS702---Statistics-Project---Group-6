@@ -1,0 +1,10 @@
+# Rendered report
+final_project.pdf
+final_project.html
+final_project_files/
+final_project.tex
+
+# R and Mac files
+.Rhistory
+.Rproj.user/
+.DS_Store
