@@ -306,21 +306,21 @@ regTermTest(
 
 ## Executive Summary
 
-Family policy often assumes that raising household income will improve wellbeing, and that this gain may be larger in married households. We tested this with the 2024 General Social Survey, a nationally representative survey of US adults. After accounting for health, age, education, work and other differences between people, we found no clear link between family income and happiness, for married or unmarried adults. We also found no evidence that income matters more for one group than the other.
+Using the 2024 General Social Survey, we tested whether family income was linked to happiness and whether this differed by marital status. After accounting for health, age, education, work and other differences, we found no clear income association in either group or evidence that it differed between groups.
 
-Marital status and health mattered much more. At every income level, married adults had a predicted chance of being happy about 13 percentage points higher than unmarried adults (about 88% vs. 75%). Compared with adults in excellent health, the odds of being happy were about 64% lower for adults in fair health and about 84% lower for those in poor health. For the office, this suggests that income support on its own is unlikely to raise reported happiness, and that programmes supporting family stability and health may matter more. Since the survey measures people at one point in time, these are associations, not proof of cause and effect.
+Married adults had a predicted chance of being happy about 13 percentage points higher than unmarried adults (about 88% vs. 75%). Compared with excellent health, fair and poor health were associated with about 64% and 84% lower odds of happiness. These associations do not establish that income support, marriage or health programmes would change happiness; further evaluation should precede funding changes.
 
 ## Decision Needed
 
-We ask the office to decide whether to fund a follow-up study that tracks the same families over time before moving money between income support and family-stability programmes. Our data show associations at one point in time. A study that follows families would show whether changes in income or marital status lead to changes in happiness.
+We ask the office to fund a study tracking the same families over time before reallocating funds between income support and family-stability programmes. This would help assess whether changes in income or marital status precede changes in happiness.
 
 ## Motivation
 
-The office has to decide how to divide limited funds between income support, such as tax credits and cash transfers, and programmes that support family stability. Knowing whether extra income makes adults happier, and whether this depends on marital status, helps decide where each dollar may do the most good.
+The office must divide limited funds between income support and family-stability programmes. We examine whether the income–happiness association differs by marital status to inform that decision.
 
-Research on income and happiness is mixed. An early study of US adults found that day-to-day happiness rose with income but levelled off around \$75,000 a year ([Kahneman and Deaton, 2010](https://doi.org/10.1073/pnas.1011492107)). A later joint study found that, for most people, higher income is still linked to greater happiness beyond that level ([Killingsworth, Kahneman and Mellers, 2023](https://doi.org/10.1073/pnas.2208661120)). Evidence from recent policy is also mixed. One study found that the 2021 expansion of the Child Tax Credit reduced anxiety and depression among parents with low incomes ([Batra, Jackson and Hamad, 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10089297)), while a review of similar studies described the evidence as thin and mixed ([Gennetian and Gassman-Pines, 2024](https://www.nber.org/papers/w32662)).
+Research on income and happiness is mixed. Kahneman and Deaton ([2010](https://doi.org/10.1073/pnas.1011492107)) found that day-to-day happiness levelled off around \$75,000, while Killingsworth, Kahneman and Mellers ([2023](https://doi.org/10.1073/pnas.2208661120)) found continued gains for most people. Evidence on the expanded Child Tax Credit is also mixed: Batra, Jackson and Hamad ([2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10089297)) found reduced anxiety and depression among low-income parents, while Gennetian and Gassman-Pines ([2024](https://www.nber.org/papers/w32662)) described the evidence as thin and mixed.
 
-Marriage, in contrast, is one of the most consistent correlates of wellbeing. Married adults report higher life satisfaction than unmarried adults, and this gap remains even after accounting for how satisfied people were before they married ([Grover and Helliwell, 2019](https://doi.org/10.1007/s10902-017-9941-3)). What is less clear is whether income and marriage work together, for example whether extra income does more for married households, which share costs and resources, than for single adults. This memo addresses that question for US adults in 2024.
+Married adults report higher life satisfaction even after accounting for premarital satisfaction ([Grover and Helliwell, 2019](https://doi.org/10.1007/s10902-017-9941-3)). We examine whether the income–happiness association also differs by marital status.
 
 ## Results
 
@@ -398,7 +398,7 @@ not_married_low  <- 100 * pred_at(2, "Not married")
 not_married_high <- 100 * pred_at(10, "Not married")
 ```
 
-@fig-pred-prob shows the predicted chance of being happy across family income, separately for married and unmarried adults, holding other characteristics as they are in the sample. Both lines are almost flat. Moving from \$20,000 to \$100,000 in family income raises the predicted chance of being happy only from about 87% to 88% for married adults, and from about 74% to 75% for unmarried adults. The married line sits about 13 percentage points higher throughout.
+@fig-pred-prob shows nearly flat income–happiness relationships after adjustment. From \$20,000 to \$100,000, predicted happiness rises from about 87% to 88% for married adults and 74% to 75% for unmarried adults, a gap of roughly 13 percentage points.
 
 ```{r}
 #| label: tbl-income-or
@@ -459,15 +459,15 @@ kable(
 )
 ```
 
-For each \$10,000 increase in family income, the expected odds of being happy are multiplied by 1.012 for married adults and by 1.005 for unmarried adults, holding health, age, education, work status and the other factors constant (@tbl-income-or). Both confidence intervals include 1, so the data do not show a clear income effect in either group. The difference between the two groups was also small and not significant (p = 0.842), so income does not appear to matter more for married adults than for unmarried adults.
+Each \$10,000 increase in income was associated with 1.2% higher odds of happiness for married adults and 0.5% higher odds for unmarried adults (@tbl-income-or). Both confidence intervals include 1, and the interaction was not significant (p = 0.842), providing no clear evidence of an income association or a difference between groups.
 
 Health and work were more strongly related to happiness than income. Compared with adults in excellent health, the expected odds of being happy were about 64% lower for adults in fair health and about 84% lower for those in poor health. Unemployed adults had about 70% lower odds of being happy than working adults, holding the other factors constant.
 
 ## Methods
 
-We used the 2024 General Social Survey, a nationally representative survey of US adults run by NORC at the University of Chicago. Respondents rated their happiness as very happy, pretty happy or not too happy. We grouped the first two as happy. We compared married adults with all unmarried adults (never married, divorced, separated or widowed). Of the 3,309 respondents, 2,796 answered every question we needed and were included in the analysis.
+We used the 2024 General Social Survey, a national survey of US adults conducted by NORC at the University of Chicago. We combined “very happy” and “pretty happy” as happy and compared married adults with never-married, divorced, separated or widowed adults. Of 3,309 main-sample respondents, 2,796 had complete answers.
 
-We used a logistic regression, a model for yes or no outcomes, to estimate how family income relates to the odds of being happy. The model included an interaction between income and marital status, which lets the income effect differ for married and unmarried adults. It also adjusted for self-rated health, age, years of education, sex, race, region, work status and number of children, since these may affect both income and happiness. All estimates use the survey weights, so the results describe US adults rather than only the people surveyed. Checks on the model's fit and robustness are in the technical appendix too.
+Survey-weighted logistic regression, a model for yes or no outcomes, estimated the income–happiness association. An income-by-marital-status interaction allowed this association to differ between groups. We adjusted for health, age, education, sex, race, region, work status and number of children. The appendix details the survey design and model checks.
 
 ## Recommendations and Limitations
 
@@ -477,11 +477,11 @@ We recommend three things to the office:
 2. **Give weight to health and employment.** Poor health and unemployment were linked to much lower odds of being happy, more than any difference in income.
 3. **Test family-stability programmes before expanding them.** Married adults were clearly happier, but our data cannot show that marriage causes this. A pilot with a built-in evaluation would show whether such programmes actually raise wellbeing.
 
-Three limitations affect how much weight these results can carry. First, the survey measures people at one point in time, so we find associations, not causes. Happier people may also be more likely to marry. Second, happiness is a single self-reported question with three answers, so small changes in wellbeing may not show up. Third, 513 respondents (16%) were left out because of missing answers, mostly family income, and they were somewhat less happy than those included. Our sample may therefore be slightly happier than the full population, although we checked that income and marital status (the two factors this memo focuses on) did not differ clearly between the two groups.
+The survey measures associations at one point in time, so happier people may be more likely to marry rather than marriage causing happiness. Its single, three-category happiness question may miss small differences. Missing answers, mostly income, excluded 513 respondents (16%). Excluded respondents were less happy, although observed income and marital status did not differ clearly between groups.
 
 ## Closing Summary
 
-In 2024, family income was not clearly linked to happiness for married or unmarried adults, while marital status and health were. Income support may still reduce hardship, but it should not be expected to raise reported happiness on its own. Before changing the allocation of funds between programmes, we recommend that the office fund a follow-up study that tracks the same families over time.
+In 2024, family income was not clearly linked to happiness for married or unmarried adults, while marital status and health were. Income support may still reduce hardship, but it should not be expected to raise reported happiness on its own. Before changing the allocation of funds between programs, we recommend that the office fund a follow-up study that tracks the same families over time.
 
 ## References
 
@@ -495,7 +495,6 @@ Kahneman, D., and Deaton, A. (2010). High income improves evaluation of life but
 
 Killingsworth, M. A., Kahneman, D., and Mellers, B. (2023). Income and emotional well-being: A conflict resolved. *Proceedings of the National Academy of Sciences*, 120(10), e2208661120.
 
-\newpage
 
 # Technical Appendix
 
@@ -544,7 +543,7 @@ kable(
 )
 ```
 
-**Missing data.** We used complete cases. Of the `r format(n_main, big.mark = ",")` respondents, `r n_excluded` (`r round(100 * n_excluded / n_main)`%) were missing at least one model variable, most often family income (`r missing_counts[["income_10k"]]`), then `r missing_text`. @tbl-included-excluded (at the end of the appendix) compares them with the `r format(n_complete, big.mark = ",")` people we kept. The two groups were similar on most variables, including income and marital status. Excluded respondents were less often happy (74.0% vs. 80.7%, p = 0.040), had slightly less education (13.5 vs. 14.1 years, p = 0.020), were more often in the other race group (21.3% vs. 14.3%, p = 0.028), and were less often working (51.4% vs. 61.8%, p = 0.005). So our sample is probably a little happier than the full survey. Only 135 excluded people reported their income, so the income comparison is less certain, and our results may not fully represent people who did not report income.
+**Missing data.** We excluded `r n_excluded` of `r format(n_main, big.mark = ",")` respondents (`r round(100 * n_excluded / n_main)`%) missing a model variable, most often income (`r missing_counts[["income_10k"]]`), followed by `r missing_text`. Excluded respondents were less often happy (74.0% vs. 80.7%, p = 0.040), had less education (13.5 vs. 14.1 years, p = 0.020), more often belonged to the other race category (21.3% vs. 14.3%, p = 0.028), and less often worked (51.4% vs. 61.8%, p = 0.005; @tbl-included-excluded). Income and marital status did not differ significantly, but only 135 excluded respondents reported income. Complete cases may therefore overrepresent happier respondents and inadequately represent those missing income.
 
 ## Model
 
@@ -619,7 +618,7 @@ income_or_text <- function(i) {
 
 In @tbl-or, each extra \$10,000 in income went with about `r round(100 * (or_of("income_10k") - 1), 1)`% higher odds of being happy for married people (OR = `r income_or_text(1)`) and an OR of `r income_or_text(2)` for unmarried people. Both intervals include 1. The interaction is close to 1 (`r sprintf("%.3f", or_of("income_10k:marital_statusNot married"))`, p = `r sprintf("%.3f", interaction_p)`), so we found no evidence that income matters differently by marital status. Health had the strongest link: fair and poor health went with `r round(100 * (1 - or_of("health_statusFair")))`% and `r round(100 * (1 - or_of("health_statusPoor")))`% lower odds than excellent health, and unemployed people had `r round(100 * (1 - or_of("work_statusUnemployed")))`% lower odds than working people. The "not married" odds ratio is at zero income, so the marriage gap is easier to read from @fig-pred-prob.
 
-@fig-pred-prob holds the other variables fixed. Both lines are nearly flat: from \$20k to \$100k, the predicted share happy moves from `r round(married_low)`% to `r round(married_high)`% for married people and from `r round(not_married_low)`% to `r round(not_married_high)`% for unmarried people. The lines run roughly parallel, matching the interaction test, and married people are higher at every income. The bands widen at the top because few people have high incomes and the GSS caps income at about \$139k.
+@fig-pred-prob averages predictions over the sample’s other characteristics. The nearly flat, roughly parallel lines agree with the interaction test. Confidence bands widen at higher incomes, where observations are sparse and income is capped at about \$139k.
 
 ## Model Assessment
 
