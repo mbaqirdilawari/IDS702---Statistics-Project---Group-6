@@ -26,6 +26,7 @@ theme_set(theme_minimal(base_size = 11))
 ```
 
 ```{r}
+#| include: false
 #| label: import-data
 
 gss_raw <- read_dta("2024/GSS2024.dta")
@@ -36,6 +37,8 @@ dim(gss_raw)
 ```
 
 ```{r}
+#| label: clean-data
+#| output: false
 gss_clean <- gss_raw |>
   filter(year == 2024, sample == 13) |>
   select(
@@ -142,8 +145,33 @@ analysis_design <- subset(gss_design, complete_case)
 ```
 
 ```{r}
-#| label: tbl-sample
-#| tbl-cap: "Characteristics of the analysis sample by happiness. Counts are unweighted; percentages, means, and SDs use the survey weights."
+#| label: data-facts
+
+# Numbers used in the Data section
+n_2024 <- sum(gss_raw$year == 2024)
+n_main <- nrow(gss_clean)
+n_oversample <- n_2024 - n_main
+n_complete <- sum(gss_clean$complete_case)
+n_excluded <- sum(!gss_clean$complete_case)
+income_top_code <- max(gss_clean$coninc, na.rm = TRUE)
+n_top_coded <- sum(gss_clean$complete_case & gss_clean$coninc == income_top_code, na.rm = TRUE)
+
+variable_labels <- c(
+  happy_bin = "happiness", income_10k = "family income",
+  marital_status = "marital status", health_status = "self-rated health",
+  age = "age", educ = "years of education", sex_group = "sex",
+  race_group = "race", census_region = "census region",
+  work_status = "work status", childs = "number of children"
+)
+missing_counts <- sort(colSums(is.na(gss_clean[, model_variables])), decreasing = TRUE)
+missing_text <- paste0(
+  variable_labels[names(missing_counts)[2:3]], " (", missing_counts[2:3], ")",
+  collapse = " and "
+)
+```
+
+```{r}
+#| label: sample-summary
 
 sample_data <- analysis_design$variables |>
   mutate(weight = weights(analysis_design))
@@ -203,10 +231,6 @@ sample_table <- bind_rows(
   describe_factor("work_status", "Work status, n (\\%)")
 )
 
-sample_table |>
-  mutate(across(-Characteristic, ~ str_replace_all(.x, "%", "\\\\%"))) |>
-  kable(booktabs = TRUE, escape = FALSE, align = "lrrr")
-
 # Numbers used in the text below
 weighted_pct <- function(df, condition) {
   100 * sum(df$weight[condition]) / sum(df$weight)
@@ -223,8 +247,9 @@ poorfair_unhappy    <- weighted_pct(unhappy_data, unhappy_data$health_status %in
 poorfair_happy      <- weighted_pct(happy_data, happy_data$health_status %in% c("Fair", "Poor"))
 ```
 
-@tbl-sample describes the `r format(nrow(sample_data), big.mark = ",")` people in our analysis. After weighting, about `r round(pct_happy_overall)`% of them said they were happy. The two groups look different in a few ways. People who were not too happy had lower family incomes on average (about \$`r round(income_unhappy * 10)`k vs. \$`r round(income_happy * 10)`k). Only `r round(married_unhappy)`% of them were married, compared with `r round(married_happy)`% of happy people. They were also much more likely to rate their health as fair or poor (`r round(poorfair_unhappy)`% vs. `r round(poorfair_happy)`%). These are raw differences, so they don't account for the fact that income, marriage, and health are related to each other. The regression model below does that.
 ```{r}
+#| label: happiness-by-marriage
+#| include: false
 happiness_by_marriage <- svyby(
   ~happy_bin,
   ~marital_status,
@@ -249,56 +274,16 @@ kable(
   caption = "Survey-weighted happiness by marital status among complete cases."
 )
 ```
+
 ```{r}
-income_design <- update(
-  analysis_design,
-  income_group = cut(
-    income_10k,
-    breaks = c(0, 2.5, 5, 7.5, Inf),
-    labels = c(
-      "Under $25k",
-      "$25k–<$50k",
-      "$50k–<$75k",
-      "$75k and over"
-    ),
-    right = FALSE
-  )
-)
-
-income_happiness <- svyby(
-  ~happy_bin,
-  ~income_group + marital_status,
-  design = income_design,
-  FUN = svymean,
-  vartype = "ci"
-)
-
-ggplot(
-  income_happiness,
-  aes(
-    x = income_group,
-    y = 100 * happy_bin,
-    color = marital_status,
-    group = marital_status
-  )
-) +
-  geom_line(linewidth = 0.8) +
-  geom_point(size = 2.5) +
-  geom_errorbar(
-    aes(ymin = 100 * ci_l, ymax = 100 * ci_u),
-    width = 0.1
-  ) +
-  labs(
-    x = "Family income (inflation-adjusted dollars)",
-    y = "Happy (%)",
-    color = "Marital status",
-    title = "Happiness across income groups",
-    caption = "Survey-weighted complete-case estimates with 95% confidence intervals."
-  ) +
-  theme(legend.position = "bottom")
+#| label: eda-numbers
+happy_married <- 100 * happiness_by_marriage$happy_bin[happiness_by_marriage$marital_status == "Married"]
+happy_not_married <- 100 * happiness_by_marriage$happy_bin[happiness_by_marriage$marital_status == "Not married"]
 ```
 
 ```{r}
+#| label: fit-model
+#| include: false
 happiness_model <- svyglm(
   happy_bin ~ income_10k * marital_status +
     health_status + age + educ + sex_group +
@@ -314,7 +299,75 @@ regTermTest(
   ~income_10k:marital_status
 )
 ```
+
+# Memo
+
+```{=html}
+<!-- Memo goes here. Figures and tables from the appendix can be referenced
+with @fig-pred-prob, @fig-income-groups, @tbl-or, etc. -->
+```
+
+\newpage
+
+# Technical Appendix
+
+## Data
+
+We use the 2024 General Social Survey (GSS), a national survey of U.S. adults run by NORC at the University of Chicago. The 2024 file has `r format(n_2024, big.mark = ",")` respondents: a main full-probability sample (`r format(n_main, big.mark = ",")`) and an AmeriSpeak oversample of Black, Hispanic, and Asian American and Pacific Islander adults (`r n_oversample`). We kept only the main sample so everyone comes from one sampling frame. All estimates use its survey weights, strata, and primary sampling units.
+
+**Outcome.** The GSS asks, "Taken all together, how would you say things are these days?" (very happy, pretty happy, or not too happy). We combined the first two answers into "happy" and compared them with "not too happy," which keeps the interaction easy to interpret.
+
+**Predictors.** Family income is the GSS family income in constant (inflation-adjusted) dollars. It is built from income brackets, and everyone in the top bracket gets \$`r format(round(income_top_code), big.mark = ",")` (`r n_top_coded` people in our sample). We use units of \$10,000. We combined widowed, divorced, separated, and never married into "not married." For work status, working full time, part time, or temporarily not working became "working"; unemployed and retired stayed as they were; and in school, keeping house, and other became "other." Health, sex, race (White, Black, other), and region use the GSS categories. Age is in years (89 and older is coded as 89), education is years of schooling (0 to 20), and number of children is capped at 8.
+
+@tbl-sample (at the end of the appendix) describes the `r format(nrow(sample_data), big.mark = ",")` people in our analysis. About `r round(pct_happy_overall)`% said they were happy. Before any adjustment, people who were not too happy had lower incomes (about \$`r round(income_unhappy * 10)`k vs. \$`r round(income_happy * 10)`k), were less often married (`r round(married_unhappy)`% vs. `r round(married_happy)`%), and more often rated their health as fair or poor (`r round(poorfair_unhappy)`% vs. `r round(poorfair_happy)`%).
+
+@fig-income-groups (at the end of the appendix) shows happiness by income group and marital status. Overall, `r round(happy_married)`% of married and `r round(happy_not_married)`% of unmarried people were happy, and married people were happier in every income group. The share who were happy rose steadily with income for unmarried people but not for married people, so we tested an income-by-marital-status interaction in the model.
+
 ```{r}
+#| label: missing-table
+#| include: false
+missing_table <- tibble(
+  Variable = c(
+    "Happiness",
+    "Family income",
+    "Marital status",
+    "Self-rated health",
+    "Age",
+    "Years of education",
+    "Sex",
+    "Race",
+    "Census region",
+    "Work status",
+    "Number of children"
+  ),
+  Missing = colSums(
+    is.na(gss_clean[, model_variables])
+  )
+) |>
+  mutate(
+    `Missing (%)` = 100 * Missing / nrow(gss_clean)
+  )
+
+kable(
+  missing_table,
+  digits = 1,
+  row.names = FALSE,
+  caption = "Missing responses among the 3,309 baseline respondents."
+)
+```
+
+**Missing data.** We used complete cases. Of the `r format(n_main, big.mark = ",")` respondents, `r n_excluded` (`r round(100 * n_excluded / n_main)`%) were missing at least one model variable, most often family income (`r missing_counts[["income_10k"]]`), then `r missing_text`. @tbl-included-excluded (at the end of the appendix) compares them with the `r format(n_complete, big.mark = ",")` people we kept. The two groups were similar on most variables, including income and marital status. Excluded respondents were less often happy (74.0% vs. 80.7%, p = 0.040), had slightly less education (13.5 vs. 14.1 years, p = 0.020), were more often in the other race group (21.3% vs. 14.3%, p = 0.028), and were less often working (51.4% vs. 61.8%, p = 0.005). So our sample is probably a little happier than the full survey. Only 135 excluded people reported their income, so the income comparison is less certain, and our results may not fully represent people who did not report income.
+
+## Model
+
+We fit a survey-weighted logistic regression because the outcome is binary and the GSS uses a complex sample design. With the `survey` package in R, the estimates use the survey weights and the standard errors account for strata and clustering. We used the quasi-binomial family, which gives the same estimates as the binomial but avoids warnings about non-integer weights. The model is
+
+$$\text{logit}\, P(\text{Happy}_i) = \beta_0 + \beta_1\,\text{Income}_i + \beta_2\,\text{NotMarried}_i + \beta_3\,(\text{Income}_i \times \text{NotMarried}_i) + \boldsymbol{\gamma}^\top \mathbf{Z}_i,$$
+
+where income is in \$10,000s and $\mathbf{Z}_i$ holds the controls. Income, marital status, and their interaction answer our research question: $\beta_1$ is the income effect for married people, and $\beta_3$ is how much it changes for unmarried people. The controls are variables that could be related to income or marriage and also to happiness: self-rated health, age, education, sex, race, region, work status, and number of children. The model assumes a binary outcome, independence once the survey design is accounted for, numeric predictors that are linear in the log odds, no severe multicollinearity, no separation, and no small group of very influential respondents. We check these below.
+
+```{r}
+#| label: tbl-or
 model_results <- summary(happiness_model)$coefficients
 
 critical_value <- qt(
@@ -361,12 +414,164 @@ kable(
   caption = "Survey-adjusted logistic regression results."
 )
 ```
-Among married respondents, each additional $10,000 in inflation-adjusted family income was associated with approximately 1.2% higher odds of reporting happiness, holding the other predictors constant (OR = 1.012, p = 0.661). The interaction odds-ratio ratio was approximately 0.993, providing no clear evidence that the income association differed between married and unmarried respondents (survey-adjusted Wald p = 0.842). Compared with excellent health, fair and poor health were associated with approximately 64.4% and 84.1% lower odds of happiness, respectively. Unemployed respondents had approximately 70.1% lower odds of happiness than working respondents, holding the other predictors constant.
-
-
-
 
 ```{r}
+#| label: income-or-by-marital
+#| include: false
+unmarried_design <- update(
+  analysis_design,
+  marital_status = relevel(
+    marital_status,
+    ref = "Not married"
+  )
+)
+
+unmarried_model <- svyglm(
+  formula(happiness_model),
+  design = unmarried_design,
+  family = quasibinomial()
+)
+
+married_income <- summary(happiness_model)$coefficients[
+  "income_10k", 
+]
+
+unmarried_income <- summary(unmarried_model)$coefficients[
+  "income_10k", 
+]
+
+income_results <- rbind(
+  married_income,
+  unmarried_income
+)
+
+critical_value <- qt(
+  0.975,
+  df = happiness_model$df.residual
+)
+
+income_or_table <- tibble(
+  `Marital status` = c("Married", "Not married"),
+  `Income odds ratio` = exp(income_results[, 1]),
+  `95% CI lower` = exp(
+    income_results[, 1] -
+      critical_value * income_results[, 2]
+  ),
+  `95% CI upper` = exp(
+    income_results[, 1] +
+      critical_value * income_results[, 2]
+  ),
+  `P-value` = income_results[, 4]
+)
+
+kable(
+  income_or_table,
+  digits = 3,
+  row.names = FALSE,
+  caption = paste(
+    "Adjusted income odds ratios per $10,000 increase,",
+    "by marital status."
+  )
+)
+```
+
+```{r}
+#| label: model-numbers
+
+# Numbers used in the Model section
+or_of <- function(term) exp(coef(happiness_model)[[term]])
+interaction_p <- regTermTest(happiness_model, ~income_10k:marital_status)$p
+income_or_text <- function(i) {
+  sprintf("%.3f, 95%% CI %.3f to %.3f",
+          income_or_table$`Income odds ratio`[i],
+          income_or_table$`95% CI lower`[i],
+          income_or_table$`95% CI upper`[i])
+}
+```
+
+In @tbl-or, each extra \$10,000 in income went with about `r round(100 * (or_of("income_10k") - 1), 1)`% higher odds of being happy for married people (OR = `r income_or_text(1)`) and an OR of `r income_or_text(2)` for unmarried people. Both intervals include 1. The interaction is close to 1 (`r sprintf("%.3f", or_of("income_10k:marital_statusNot married"))`, p = `r sprintf("%.3f", interaction_p)`), so we found no evidence that income matters differently by marital status. Health had the strongest link: fair and poor health went with `r round(100 * (1 - or_of("health_statusFair")))`% and `r round(100 * (1 - or_of("health_statusPoor")))`% lower odds than excellent health, and unemployed people had `r round(100 * (1 - or_of("work_statusUnemployed")))`% lower odds than working people. The "not married" odds ratio is at zero income, so the marriage gap is easier to read from @fig-pred-prob.
+
+```{r}
+#| label: fig-pred-prob
+#| fig-cap: "Predicted probability of being happy across family income, by marital status. Lines are averaged over everyone in the analysis sample; shaded bands are 95% confidence intervals."
+#| fig-width: 6.5
+#| fig-height: 2.9
+
+# For each income value and marital status, give everyone in the sample that
+# income and marital status, keep their other characteristics as they are,
+# and take the weighted average of their predicted probabilities. The CI uses
+# the delta method with the survey-adjusted covariance matrix.
+
+model_terms <- delete.response(terms(happiness_model))
+beta <- coef(happiness_model)
+beta_vcov <- vcov(happiness_model)
+pred_weights <- weights(analysis_design) / sum(weights(analysis_design))
+
+average_prediction <- function(income, marital) {
+  # .env$ makes sure we use the function arguments, not the raw `marital`
+  # column that is also in the data
+  new_data <- sample_data |>
+    mutate(
+      income_10k = .env$income,
+      marital_status = factor(.env$marital,
+                              levels = levels(sample_data$marital_status))
+    )
+  X <- model.matrix(model_terms, new_data)
+  p <- plogis(as.vector(X %*% beta))
+  gradient <- colSums(pred_weights * p * (1 - p) * X)
+  se <- sqrt(as.numeric(t(gradient) %*% beta_vcov %*% gradient))
+  estimate <- sum(pred_weights * p)
+  tibble(income_10k = income, marital_status = marital,
+         estimate = estimate,
+         lower = estimate - 1.96 * se,
+         upper = estimate + 1.96 * se)
+}
+
+income_grid <- seq(0, max(sample_data$income_10k), length.out = 40)
+
+predicted_happiness <- expand_grid(
+  income = income_grid,
+  marital = levels(sample_data$marital_status)
+) |>
+  pmap_dfr(average_prediction)
+
+ggplot(predicted_happiness,
+       aes(x = income_10k * 10, y = 100 * estimate,
+           color = marital_status, fill = marital_status)) +
+  geom_ribbon(aes(ymin = 100 * lower, ymax = 100 * upper),
+              alpha = 0.15, color = NA) +
+  geom_line(linewidth = 1) +
+  scale_x_continuous(labels = scales::label_dollar(suffix = "k")) +
+  labs(
+    x = "Family income (inflation-adjusted, thousands of dollars)",
+    y = "Predicted happy (%)",
+    color = "Marital status",
+    fill = "Marital status"
+  ) +
+  theme(legend.position = "bottom")
+
+# Numbers used in the text below
+pred_at <- function(income, marital) {
+  predicted_happiness |>
+    filter(marital_status == marital) |>
+    slice_min(abs(income_10k - income), n = 1) |>
+    pull(estimate)
+}
+married_low      <- 100 * pred_at(2, "Married")
+married_high     <- 100 * pred_at(10, "Married")
+not_married_low  <- 100 * pred_at(2, "Not married")
+not_married_high <- 100 * pred_at(10, "Not married")
+```
+
+@fig-pred-prob holds the other variables fixed. Both lines are nearly flat: from \$20k to \$100k, the predicted share happy moves from `r round(married_low)`% to `r round(married_high)`% for married people and from `r round(not_married_low)`% to `r round(not_married_high)`% for unmarried people. The lines run roughly parallel, matching the interaction test, and married people are higher at every income. The bands widen at the top because few people have high incomes and the GSS caps income at about \$139k.
+
+## Model Assessment
+
+None of the checks below showed a problem big enough to change the model, so @tbl-or is our final model.
+
+```{r}
+#| label: curve-tests
+#| include: false
 curved_model <- svyglm(
   happy_bin ~
     (income_10k + I(income_10k^2)) * marital_status +
@@ -419,36 +624,289 @@ curve_results <- tibble(
 kable(curve_results, digits = 4)
 ```
 
-We added squared terms for income, age, education, and number of children to assess departures from linearity in the log odds. None of the tests provided clear evidence for retaining these terms (all p > 0.31), so we retained the original model.
+**Linearity.** Adding squared terms for income, age, education, and number of children did not improve the model (all p \> `r floor(100 * min(curve_results[["P-value for squared terms"]])) / 100`; @tbl-curve), so we kept linear terms.
+
 ```{r}
-missing_table <- tibble(
-  Variable = c(
-    "Happiness",
-    "Family income",
-    "Marital status",
-    "Self-rated health",
-    "Age",
-    "Years of education",
-    "Sex",
-    "Race",
-    "Census region",
-    "Work status",
-    "Number of children"
-  ),
-  Missing = colSums(
-    is.na(gss_clean[, model_variables])
-  )
-) |>
+#| label: vif
+#| include: false
+vif_results <- car::vif(happiness_model)
+
+kable(
+  vif_results,
+  digits = 2,
+  caption = "Generalized variance inflation factors."
+)
+```
+
+```{r}
+#| label: vif-table
+
+# Readable labels for the VIF results
+vif_labels <- c(
+  "income_10k" = "Family income",
+  "marital_status" = "Marital status",
+  "health_status" = "Self-rated health",
+  "age" = "Age",
+  "educ" = "Years of education",
+  "sex_group" = "Sex",
+  "race_group" = "Race",
+  "census_region" = "Census region",
+  "work_status" = "Work status",
+  "childs" = "Number of children",
+  "income_10k:marital_status" = "Family income by marital status"
+)
+
+vif_table <- tibble(
+  Term = vif_labels[rownames(vif_results)],
+  GVIF = vif_results[, 1],
+  `Degrees of freedom` = vif_results[, 2],
+  `Adjusted GVIF` = vif_results[, 3]
+)
+```
+
+**Multicollinearity.** Adjusted generalized variance inflation factors ranged from `r sprintf("%.2f", min(vif_table$"Adjusted GVIF"))` to `r sprintf("%.2f", max(vif_table$"Adjusted GVIF"))` (@tbl-vif). The highest were for marital status and its interaction with income, which is expected, so we kept all predictors.
+
+```{r}
+#| label: category-counts
+#| include: false
+category_counts <- analysis_design$variables |>
+  select(
+    happiness, marital_status, health_status,
+    sex_group, race_group, census_region, work_status
+  ) |>
+  mutate(across(-happiness, as.character)) |>
+  pivot_longer(
+    cols = -happiness,
+    names_to = "Variable",
+    values_to = "Category"
+  ) |>
   mutate(
-    `Missing (%)` = 100 * Missing / nrow(gss_clean)
+    Variable = dplyr::recode(
+      Variable,
+      marital_status = "Marital status",
+      health_status = "Health",
+      sex_group = "Sex",
+      race_group = "Race",
+      census_region = "Region",
+      work_status = "Work status"
+    )
+  ) |>
+  count(Variable, Category, happiness) |>
+  pivot_wider(
+    names_from = happiness,
+    values_from = n,
+    values_fill = 0
   )
 
 kable(
-  missing_table,
-  digits = 1,
-  row.names = FALSE,
-  caption = "Missing responses among the 3,309 baseline respondents."
+  category_counts,
+  caption = "Unweighted happiness counts by predictor category among complete cases."
 )
+```
+
+```{r}
+#| label: separation-numbers
+min_cell <- min(category_counts[["Not too happy"]], category_counts[["Happy"]])
+```
+
+**Separation.** Every category of every categorical predictor had people in both outcome groups (smallest cell: `r min_cell`), and the model fit without warnings or unusually large standard errors.
+
+```{r}
+#| label: fig-calibration
+#| fig-cap: "Observed versus predicted happiness in ten groups of fitted probabilities."
+#| fig-width: 5
+#| fig-height: 3.8
+model_check <- analysis_design$variables |>
+  mutate(
+    predicted = as.numeric(
+      predict(happiness_model, type = "response")
+    ),
+    prediction_group = ntile(predicted, 10)
+  ) |>
+  group_by(prediction_group) |>
+  summarise(
+    predicted = weighted.mean(predicted, wtssps),
+    observed = weighted.mean(happy_bin, wtssps),
+    .groups = "drop"
+  )
+
+ggplot(
+  model_check,
+  aes(x = 100 * predicted, y = 100 * observed)
+) +
+  geom_abline(
+    intercept = 0,
+    slope = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_point(size = 2.5) +
+  coord_equal(xlim = c(0, 100), ylim = c(0, 100)) +
+  labs(
+    x = "Predicted happy (%)",
+    y = "Observed happy (%)",
+    title = "Observed versus predicted happiness",
+    caption = "Survey-weighted averages within ten groups of fitted probabilities."
+  )
+```
+
+```{r}
+#| label: fig-cooks
+#| fig-cap: "Cook's distance for each respondent in the main model. The ten respondents with the largest values are shown in orange. All values are far below 0.5, the level at which a respondent is worth a closer look."
+#| fig-width: 6.5
+#| fig-height: 3
+
+# Cook's distance for each respondent
+cooks_data <- analysis_design$variables |>
+  mutate(
+    cooks = as.numeric(cooks.distance(happiness_model)),
+    respondent = row_number(),
+    top_ten = rank(-cooks) <= 10
+  )
+
+ggplot(cooks_data, aes(x = respondent, y = cooks, color = top_ten)) +
+  geom_point(size = 0.8) +
+  scale_color_manual(values = c("FALSE" = "gray60", "TRUE" = "darkorange")) +
+  labs(
+    x = "Respondent",
+    y = "Cook's distance",
+    subtitle = paste("Largest Cook's distance:", sprintf("%.3f", max(cooks_data$cooks)))
+  ) +
+  theme(legend.position = "none")
+```
+
+**Fit.** Observed and predicted shares of happy people are close in most of the ten groups (@fig-calibration). This uses the same data we fit the model on, so it does not show how well the model predicts for new people.
+
+```{r}
+#| label: tbl-influence
+#| tbl-cap: "Main results with all respondents and without the ten respondents with the largest Cook's distance. Odds ratios (OR) are shown with 95% confidence intervals."
+
+# Refitting the model without the ten most influential respondents
+reduced_design <- subset(
+  update(analysis_design, top_influence = cooks_data$top_ten),
+  !top_influence
+)
+
+reduced_model <- svyglm(
+  formula(happiness_model),
+  design = reduced_design,
+  family = quasibinomial()
+)
+
+# Odds ratio with 95% CI from a combination of coefficients
+or_with_ci <- function(model, combination) {
+  combined <- svycontrast(model, combination)
+  critical <- qt(0.975, df = model$df.residual)
+  estimate <- as.numeric(coef(combined))
+  se <- as.numeric(SE(combined))
+  sprintf(
+    "%.3f (%.3f to %.3f)",
+    exp(estimate), exp(estimate - critical * se), exp(estimate + critical * se)
+  )
+}
+
+married_income <- c("income_10k" = 1)
+unmarried_income <- c("income_10k" = 1, "income_10k:marital_statusNot married" = 1)
+not_married <- c("marital_statusNot married" = 1)
+
+influence_table <- tibble(
+  Result = c(
+    "Income OR per \\$10,000, married",
+    "Income OR per \\$10,000, not married",
+    "Not married vs married OR (at zero income)",
+    "Interaction p-value (income by marital status)"
+  ),
+  `All respondents` = c(
+    or_with_ci(happiness_model, married_income),
+    or_with_ci(happiness_model, unmarried_income),
+    or_with_ci(happiness_model, not_married),
+    sprintf("%.3f", regTermTest(happiness_model, ~income_10k:marital_status)$p)
+  ),
+  `Without ten most influential` = c(
+    or_with_ci(reduced_model, married_income),
+    or_with_ci(reduced_model, unmarried_income),
+    or_with_ci(reduced_model, not_married),
+    sprintf("%.3f", regTermTest(reduced_model, ~income_10k:marital_status)$p)
+  )
+)
+
+kable(influence_table, booktabs = TRUE, escape = FALSE, align = "lrr")
+```
+
+**Influential points.** The largest Cook's distance was 0.012, far below 0.5 (@fig-cooks). Refitting without the ten most influential respondents (@tbl-influence) moved the income odds ratios up slightly (1.012 to 1.049 for married and 1.005 to 1.040 for unmarried people), but both intervals still included 1. The not-married odds ratio barely changed (0.407 vs. 0.406) and the interaction stayed non-significant (p = 0.809), so no small group of respondents drives our conclusions.
+
+## Limitations and Next Steps
+
+The GSS is a one-time snapshot, so we can only describe associations. Happier people may be more likely to marry or earn more, not just the other way around. Health is the strongest predictor, but poor health may partly result from low income, so adjusting for it may hide some of the income effect. Refitting without health would show how much of the income link runs through it.
+
+Income comes from brackets and is capped at about \$139k, so we can't say much about high earners. Combining very happy with pretty happy throws away information; an ordinal logistic model would keep all three answers. We also grouped widowed, divorced, separated, and never-married people together, and the GSS marital question does not separate cohabiting couples from single people.
+
+Finally, `r n_excluded` respondents were dropped for missing answers, mostly income. Multiple imputation could keep them in. Pooling several GSS years would add people at both ends of the income range and give more power to detect a small interaction.
+
+\newpage
+
+## Supplementary Tables and Figures
+
+```{r}
+#| label: tbl-sample
+#| tbl-cap: "Characteristics of the analysis sample by happiness. Counts are unweighted; percentages, means, and SDs use the survey weights."
+
+sample_table |>
+  mutate(across(-Characteristic, ~ str_replace_all(.x, "%", "\\\\%"))) |>
+  kable(booktabs = TRUE, escape = FALSE, align = "lrrr", linesep = "")
+```
+
+```{r}
+#| label: fig-income-groups
+#| fig-cap: "Share of people who said they were happy, by family income group and marital status."
+#| fig-width: 6.5
+#| fig-height: 3.5
+income_design <- update(
+  analysis_design,
+  income_group = cut(
+    income_10k,
+    breaks = c(0, 2.5, 5, 7.5, Inf),
+    labels = c(
+      "Under $25k",
+      "$25k–<$50k",
+      "$50k–<$75k",
+      "$75k and over"
+    ),
+    right = FALSE
+  )
+)
+
+income_happiness <- svyby(
+  ~happy_bin,
+  ~income_group + marital_status,
+  design = income_design,
+  FUN = svymean,
+  vartype = "ci"
+)
+
+ggplot(
+  income_happiness,
+  aes(
+    x = income_group,
+    y = 100 * happy_bin,
+    color = marital_status,
+    group = marital_status
+  )
+) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 2.5) +
+  geom_errorbar(
+    aes(ymin = 100 * ci_l, ymax = 100 * ci_u),
+    width = 0.1
+  ) +
+  labs(
+    x = "Family income (inflation-adjusted dollars)",
+    y = "Happy (%)",
+    color = "Marital status",
+    title = "Happiness across income groups",
+    caption = "Survey-weighted complete-case estimates with 95% confidence intervals."
+  ) +
+  theme(legend.position = "bottom")
 ```
 
 ```{r}
@@ -582,308 +1040,16 @@ inclusion_table <- bind_rows(
 kable(inclusion_table, booktabs = TRUE, escape = FALSE, align = "lrrrr")
 ```
 
-Of the 3,309 respondents in the 2024 survey, 513 (16%) were missing at least one model variable and were excluded from the analysis. Family income was the most common missing answer, with 378 respondents not reporting it. @tbl-included-excluded compares these excluded respondents with the 2,796 respondents kept in the model. The two groups were similar in marital status, family income, self-rated health, age, number of children, sex and census region. Excluded respondents were less often happy (74.0% vs. 80.7%, p = 0.040) and had slightly fewer years of education (13.5 vs. 14.1, p = 0.020). They were also more often in the Other race group (21.3% vs. 14.3%, p = 0.028) and less often working (51.4% vs. 61.8%, p = 0.005).
-
-Because the excluded respondents were less happy, the share of happy adults in our analysis sample is likely slightly higher than in the full survey. The two main predictors, family income and marital status, did not differ clearly between the groups. However, only 135 excluded respondents reported their income, so the income comparison is less certain. We therefore expect the exclusions to have a limited effect on the estimated income and marital status associations, but our results may not fully represent adults who chose not to report their income.
-
 ```{r}
-vif_results <- car::vif(happiness_model)
+#| label: tbl-curve
+#| tbl-cap: "Tests for curved (nonlinear) relationships. Each row tests whether adding squared terms improves the model. For income, the test also includes the squared income by marital status term."
 
-kable(
-  vif_results,
-  digits = 2,
-  caption = "Generalized variance inflation factors."
-)
-```
-Adjusted generalized variance inflation factors ranged from 1.16 to 2.12, which suggests no severe multicollinearity among model terms. We retained all proposed predictors.
-
-
-
-```{r}
-model_check <- analysis_design$variables |>
-  mutate(
-    predicted = as.numeric(
-      predict(happiness_model, type = "response")
-    ),
-    prediction_group = ntile(predicted, 10)
-  ) |>
-  group_by(prediction_group) |>
-  summarise(
-    predicted = weighted.mean(predicted, wtssps),
-    observed = weighted.mean(happy_bin, wtssps),
-    .groups = "drop"
-  )
-
-ggplot(
-  model_check,
-  aes(x = 100 * predicted, y = 100 * observed)
-) +
-  geom_abline(
-    intercept = 0,
-    slope = 1,
-    linetype = "dashed",
-    color = "gray50"
-  ) +
-  geom_point(size = 2.5) +
-  coord_equal(xlim = c(0, 100), ylim = c(0, 100)) +
-  labs(
-    x = "Predicted happy (%)",
-    y = "Observed happy (%)",
-    title = "Observed versus predicted happiness",
-    caption = "Survey-weighted averages within ten groups of fitted probabilities."
-  )
-```
-Survey-weighted observed and predicted happiness percentages were generally close across ten groups of fitted probabilities, with some discrepancies. This suggests reasonable agreement within the analysis sample, but does not establish predictive performance on new data.
-
-```{r}
-#| label: fig-cooks
-#| fig-cap: "Cook's distance for each respondent in the main model. The ten respondents with the largest values are shown in orange. All values are far below 0.5, the level at which a respondent is worth a closer look."
-#| fig-width: 6.5
-#| fig-height: 3
-
-# Cook's distance for each respondent
-cooks_data <- analysis_design$variables |>
-  mutate(
-    cooks = as.numeric(cooks.distance(happiness_model)),
-    respondent = row_number(),
-    top_ten = rank(-cooks) <= 10
-  )
-
-ggplot(cooks_data, aes(x = respondent, y = cooks, color = top_ten)) +
-  geom_point(size = 0.8) +
-  scale_color_manual(values = c("FALSE" = "gray60", "TRUE" = "darkorange")) +
-  labs(
-    x = "Respondent",
-    y = "Cook's distance",
-    subtitle = paste("Largest Cook's distance:", sprintf("%.3f", max(cooks_data$cooks)))
-  ) +
-  theme(legend.position = "none")
+kable(curve_results, digits = 4)
 ```
 
 ```{r}
-#| label: tbl-influence
-#| tbl-cap: "Main results with all respondents and without the ten respondents with the largest Cook's distance. Odds ratios (OR) are shown with 95% confidence intervals."
+#| label: tbl-vif
+#| tbl-cap: "Generalized variance inflation factors (GVIF). The adjusted GVIF puts terms with different degrees of freedom on the same scale."
 
-# Refitting the model without the ten most influential respondents
-reduced_design <- subset(
-  update(analysis_design, top_influence = cooks_data$top_ten),
-  !top_influence
-)
-
-reduced_model <- svyglm(
-  formula(happiness_model),
-  design = reduced_design,
-  family = quasibinomial()
-)
-
-# Odds ratio with 95% CI from a combination of coefficients
-or_with_ci <- function(model, combination) {
-  combined <- svycontrast(model, combination)
-  critical <- qt(0.975, df = model$df.residual)
-  estimate <- as.numeric(coef(combined))
-  se <- as.numeric(SE(combined))
-  sprintf(
-    "%.3f (%.3f to %.3f)",
-    exp(estimate), exp(estimate - critical * se), exp(estimate + critical * se)
-  )
-}
-
-married_income <- c("income_10k" = 1)
-unmarried_income <- c("income_10k" = 1, "income_10k:marital_statusNot married" = 1)
-not_married <- c("marital_statusNot married" = 1)
-
-influence_table <- tibble(
-  Result = c(
-    "Income OR per \\$10,000, married",
-    "Income OR per \\$10,000, not married",
-    "Not married vs married OR (at zero income)",
-    "Interaction p-value (income by marital status)"
-  ),
-  `All respondents` = c(
-    or_with_ci(happiness_model, married_income),
-    or_with_ci(happiness_model, unmarried_income),
-    or_with_ci(happiness_model, not_married),
-    sprintf("%.3f", regTermTest(happiness_model, ~income_10k:marital_status)$p)
-  ),
-  `Without ten most influential` = c(
-    or_with_ci(reduced_model, married_income),
-    or_with_ci(reduced_model, unmarried_income),
-    or_with_ci(reduced_model, not_married),
-    sprintf("%.3f", regTermTest(reduced_model, ~income_10k:marital_status)$p)
-  )
-)
-
-kable(influence_table, booktabs = TRUE, escape = FALSE, align = "lrr")
+kable(vif_table, booktabs = TRUE, digits = 2, align = "lrrr", linesep = "")
 ```
-
-@fig-cooks shows Cook's distance for each respondent in the main model. The largest value was 0.012, far below 0.5, so no single respondent had a large effect on the model. As a further check, we refitted the model without the ten respondents with the largest Cook's distance (@tbl-influence). The income odds ratios rose slightly, from 1.012 to 1.049 for married respondents and from 1.005 to 1.040 for unmarried respondents, but both confidence intervals still included 1 (0.994 to 1.108 and 0.989 to 1.094). The odds ratio comparing unmarried with married respondents was almost unchanged (0.407 vs. 0.406), and the interaction was still not significant (p = 0.809). Our conclusions therefore do not depend on a small number of respondents.
-
-```{r}
-unmarried_design <- update(
-  analysis_design,
-  marital_status = relevel(
-    marital_status,
-    ref = "Not married"
-  )
-)
-
-unmarried_model <- svyglm(
-  formula(happiness_model),
-  design = unmarried_design,
-  family = quasibinomial()
-)
-
-married_income <- summary(happiness_model)$coefficients[
-  "income_10k", 
-]
-
-unmarried_income <- summary(unmarried_model)$coefficients[
-  "income_10k", 
-]
-
-income_results <- rbind(
-  married_income,
-  unmarried_income
-)
-
-critical_value <- qt(
-  0.975,
-  df = happiness_model$df.residual
-)
-
-income_or_table <- tibble(
-  `Marital status` = c("Married", "Not married"),
-  `Income odds ratio` = exp(income_results[, 1]),
-  `95% CI lower` = exp(
-    income_results[, 1] -
-      critical_value * income_results[, 2]
-  ),
-  `95% CI upper` = exp(
-    income_results[, 1] +
-      critical_value * income_results[, 2]
-  ),
-  `P-value` = income_results[, 4]
-)
-
-kable(
-  income_or_table,
-  digits = 3,
-  row.names = FALSE,
-  caption = paste(
-    "Adjusted income odds ratios per $10,000 increase,",
-    "by marital status."
-  )
-)
-```
-Holding the other predictors constant, each additional $10,000 in inflation-adjusted family income was associated with an odds ratio for happiness of 1.012 among married adults (95% CI: 0.959–1.068; p = 0.661) and 1.005 among unmarried adults (95% CI: 0.946–1.067; p = 0.873). Both confidence intervals included 1, providing no clear evidence of an income association within either group. The interaction test also provided no clear evidence that the income association differed by marital status (p = 0.842).
-
-```{r}
-#| label: fig-pred-prob
-#| fig-cap: "Predicted probability of being happy across family income, by marital status. Lines are averaged over everyone in the analysis sample; shaded bands are 95% confidence intervals."
-#| fig-width: 6.5
-#| fig-height: 3.8
-
-# For each income value and marital status, give everyone in the sample that
-# income and marital status, keep their other characteristics as they are,
-# and take the weighted average of their predicted probabilities. The CI uses
-# the delta method with the survey-adjusted covariance matrix.
-
-model_terms <- delete.response(terms(happiness_model))
-beta <- coef(happiness_model)
-beta_vcov <- vcov(happiness_model)
-pred_weights <- weights(analysis_design) / sum(weights(analysis_design))
-
-average_prediction <- function(income, marital) {
-  # .env$ makes sure we use the function arguments, not the raw `marital`
-  # column that is also in the data
-  new_data <- sample_data |>
-    mutate(
-      income_10k = .env$income,
-      marital_status = factor(.env$marital,
-                              levels = levels(sample_data$marital_status))
-    )
-  X <- model.matrix(model_terms, new_data)
-  p <- plogis(as.vector(X %*% beta))
-  gradient <- colSums(pred_weights * p * (1 - p) * X)
-  se <- sqrt(as.numeric(t(gradient) %*% beta_vcov %*% gradient))
-  estimate <- sum(pred_weights * p)
-  tibble(income_10k = income, marital_status = marital,
-         estimate = estimate,
-         lower = estimate - 1.96 * se,
-         upper = estimate + 1.96 * se)
-}
-
-income_grid <- seq(0, max(sample_data$income_10k), length.out = 40)
-
-predicted_happiness <- expand_grid(
-  income = income_grid,
-  marital = levels(sample_data$marital_status)
-) |>
-  pmap_dfr(average_prediction)
-
-ggplot(predicted_happiness,
-       aes(x = income_10k * 10, y = 100 * estimate,
-           color = marital_status, fill = marital_status)) +
-  geom_ribbon(aes(ymin = 100 * lower, ymax = 100 * upper),
-              alpha = 0.15, color = NA) +
-  geom_line(linewidth = 1) +
-  scale_x_continuous(labels = scales::label_dollar(suffix = "k")) +
-  labs(
-    x = "Family income (inflation-adjusted, thousands of dollars)",
-    y = "Predicted happy (%)",
-    color = "Marital status",
-    fill = "Marital status"
-  ) +
-  theme(legend.position = "bottom")
-
-# Numbers used in the text below
-pred_at <- function(income, marital) {
-  predicted_happiness |>
-    filter(marital_status == marital) |>
-    slice_min(abs(income_10k - income), n = 1) |>
-    pull(estimate)
-}
-married_low      <- 100 * pred_at(2, "Married")
-married_high     <- 100 * pred_at(10, "Married")
-not_married_low  <- 100 * pred_at(2, "Not married")
-not_married_high <- 100 * pred_at(10, "Not married")
-```
-
-@fig-pred-prob shows what the model predicts once we hold the other variables fixed. The two lines are almost flat. Going from about \$20k to \$100k in family income, the predicted share of happy people only moves from `r round(married_low)`% to `r round(married_high)`% for married people, and from `r round(not_married_low)`% to `r round(not_married_high)`% for unmarried people. The two lines also run roughly parallel, which matches the interaction test above: income doesn't seem to matter more for one group than the other. The bigger gap is between the groups. At every income level, married people have a higher predicted chance of being happy. The bands get wider at the top of the income range because fewer people have incomes that high, and the GSS caps family income at about \$139k.
-
-```{r}
-category_counts <- analysis_design$variables |>
-  select(
-    happiness, marital_status, health_status,
-    sex_group, race_group, census_region, work_status
-  ) |>
-  mutate(across(-happiness, as.character)) |>
-  pivot_longer(
-    cols = -happiness,
-    names_to = "Variable",
-    values_to = "Category"
-  ) |>
-  mutate(
-    Variable = dplyr::recode(
-      Variable,
-      marital_status = "Marital status",
-      health_status = "Health",
-      sex_group = "Sex",
-      race_group = "Race",
-      census_region = "Region",
-      work_status = "Work status"
-    )
-  ) |>
-  count(Variable, Category, happiness) |>
-  pivot_wider(
-    names_from = happiness,
-    values_from = n,
-    values_fill = 0
-  )
-
-kable(
-  category_counts,
-  caption = "Unweighted happiness counts by predictor category among complete cases."
-)
-```
-All categorical predictor levels contained respondents in both happiness groups, with a minimum cell count of 53. These counts did not indicate a need to combine additional categories. This check does not rule out separation involving combinations of predictors.
