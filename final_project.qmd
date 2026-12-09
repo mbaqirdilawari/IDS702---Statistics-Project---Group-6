@@ -302,10 +302,198 @@ regTermTest(
 
 # Memo
 
-```{=html}
-<!-- Memo goes here. Figures and tables from the appendix can be referenced
-with @fig-pred-prob, @fig-income-groups, @tbl-or, etc. -->
+*This memo is written for the director of a state family-policy office, who decides how to divide funding between income support and family-stability programmes. The director is familiar with family programmes and basic statistics, such as percentages and averages, but not with regression modelling.*
+
+## Executive Summary
+
+Family policy often assumes that raising household income will improve wellbeing, and that this gain may be larger in married households. We tested this with the 2024 General Social Survey, a nationally representative survey of US adults. After accounting for health, age, education, work and other differences between people, we found no clear link between family income and happiness, for married or unmarried adults. We also found no evidence that income matters more for one group than the other.
+
+Marital status and health mattered much more. At every income level, married adults had a predicted chance of being happy about 13 percentage points higher than unmarried adults (about 88% vs. 75%). Compared with adults in excellent health, the odds of being happy were about 64% lower for adults in fair health and about 84% lower for those in poor health. For the office, this suggests that income support on its own is unlikely to raise reported happiness, and that programmes supporting family stability and health may matter more. Since the survey measures people at one point in time, these are associations, not proof of cause and effect.
+
+## Decision Needed
+
+We ask the office to decide whether to fund a follow-up study that tracks the same families over time before moving money between income support and family-stability programmes. Our data show associations at one point in time. A study that follows families would show whether changes in income or marital status lead to changes in happiness.
+
+## Motivation
+
+The office has to decide how to divide limited funds between income support, such as tax credits and cash transfers, and programmes that support family stability. Knowing whether extra income makes adults happier, and whether this depends on marital status, helps decide where each dollar may do the most good.
+
+Research on income and happiness is mixed. An early study of US adults found that day-to-day happiness rose with income but levelled off around \$75,000 a year ([Kahneman and Deaton, 2010](https://doi.org/10.1073/pnas.1011492107)). A later joint study found that, for most people, higher income is still linked to greater happiness beyond that level ([Killingsworth, Kahneman and Mellers, 2023](https://doi.org/10.1073/pnas.2208661120)). Evidence from recent policy is also mixed. One study found that the 2021 expansion of the Child Tax Credit reduced anxiety and depression among parents with low incomes ([Batra, Jackson and Hamad, 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10089297)), while a review of similar studies described the evidence as thin and mixed ([Gennetian and Gassman-Pines, 2024](https://www.nber.org/papers/w32662)).
+
+Marriage, in contrast, is one of the most consistent correlates of wellbeing. Married adults report higher life satisfaction than unmarried adults, and this gap remains even after accounting for how satisfied people were before they married ([Grover and Helliwell, 2019](https://doi.org/10.1007/s10902-017-9941-3)). What is less clear is whether income and marriage work together, for example whether extra income does more for married households, which share costs and resources, than for single adults. This memo addresses that question for US adults in 2024.
+
+## Results
+
+Family income was not clearly linked to happiness for married or unmarried adults, but married adults were much more likely to be happy at every income level.
+
+```{r}
+#| label: fig-pred-prob
+#| fig-cap: "Predicted probability of being happy across family income, by marital status. Lines are averaged over everyone in the analysis sample; shaded bands are 95% confidence intervals."
+#| fig-width: 6.5
+#| fig-height: 2.9
+
+# For each income value and marital status, give everyone in the sample that
+# income and marital status, keep their other characteristics as they are,
+# and take the weighted average of their predicted probabilities. The CI uses
+# the delta method with the survey-adjusted covariance matrix.
+
+model_terms <- delete.response(terms(happiness_model))
+beta <- coef(happiness_model)
+beta_vcov <- vcov(happiness_model)
+pred_weights <- weights(analysis_design) / sum(weights(analysis_design))
+
+average_prediction <- function(income, marital) {
+  # .env$ makes sure we use the function arguments, not the raw `marital`
+  # column that is also in the data
+  new_data <- sample_data |>
+    mutate(
+      income_10k = .env$income,
+      marital_status = factor(.env$marital,
+                              levels = levels(sample_data$marital_status))
+    )
+  X <- model.matrix(model_terms, new_data)
+  p <- plogis(as.vector(X %*% beta))
+  gradient <- colSums(pred_weights * p * (1 - p) * X)
+  se <- sqrt(as.numeric(t(gradient) %*% beta_vcov %*% gradient))
+  estimate <- sum(pred_weights * p)
+  tibble(income_10k = income, marital_status = marital,
+         estimate = estimate,
+         lower = estimate - 1.96 * se,
+         upper = estimate + 1.96 * se)
+}
+
+income_grid <- seq(0, max(sample_data$income_10k), length.out = 40)
+
+predicted_happiness <- expand_grid(
+  income = income_grid,
+  marital = levels(sample_data$marital_status)
+) |>
+  pmap_dfr(average_prediction)
+
+ggplot(predicted_happiness,
+       aes(x = income_10k * 10, y = 100 * estimate,
+           color = marital_status, fill = marital_status)) +
+  geom_ribbon(aes(ymin = 100 * lower, ymax = 100 * upper),
+              alpha = 0.15, color = NA) +
+  geom_line(linewidth = 1) +
+  scale_x_continuous(labels = scales::label_dollar(suffix = "k")) +
+  labs(
+    x = "Family income (inflation-adjusted, thousands of dollars)",
+    y = "Predicted happy (%)",
+    color = "Marital status",
+    fill = "Marital status"
+  ) +
+  theme(legend.position = "bottom")
+
+# Numbers used in the text below
+pred_at <- function(income, marital) {
+  predicted_happiness |>
+    filter(marital_status == marital) |>
+    slice_min(abs(income_10k - income), n = 1) |>
+    pull(estimate)
+}
+married_low      <- 100 * pred_at(2, "Married")
+married_high     <- 100 * pred_at(10, "Married")
+not_married_low  <- 100 * pred_at(2, "Not married")
+not_married_high <- 100 * pred_at(10, "Not married")
 ```
+
+@fig-pred-prob shows the predicted chance of being happy across family income, separately for married and unmarried adults, holding other characteristics as they are in the sample. Both lines are almost flat. Moving from \$20,000 to \$100,000 in family income raises the predicted chance of being happy only from about 87% to 88% for married adults, and from about 74% to 75% for unmarried adults. The married line sits about 13 percentage points higher throughout.
+
+```{r}
+#| label: tbl-income-or
+unmarried_design <- update(
+  analysis_design,
+  marital_status = relevel(
+    marital_status,
+    ref = "Not married"
+  )
+)
+
+unmarried_model <- svyglm(
+  formula(happiness_model),
+  design = unmarried_design,
+  family = quasibinomial()
+)
+
+married_income <- summary(happiness_model)$coefficients[
+  "income_10k", 
+]
+
+unmarried_income <- summary(unmarried_model)$coefficients[
+  "income_10k", 
+]
+
+income_results <- rbind(
+  married_income,
+  unmarried_income
+)
+
+critical_value <- qt(
+  0.975,
+  df = happiness_model$df.residual
+)
+
+income_or_table <- tibble(
+  `Marital status` = c("Married", "Not married"),
+  `Income odds ratio` = exp(income_results[, 1]),
+  `95% CI lower` = exp(
+    income_results[, 1] -
+      critical_value * income_results[, 2]
+  ),
+  `95% CI upper` = exp(
+    income_results[, 1] +
+      critical_value * income_results[, 2]
+  ),
+  `P-value` = income_results[, 4]
+)
+
+kable(
+  income_or_table,
+  digits = 3,
+  row.names = FALSE,
+  caption = paste(
+    "Adjusted income odds ratios per $10,000 increase,",
+    "by marital status."
+  )
+)
+```
+
+For each \$10,000 increase in family income, the expected odds of being happy are multiplied by 1.012 for married adults and by 1.005 for unmarried adults, holding health, age, education, work status and the other factors constant (@tbl-income-or). Both confidence intervals include 1, so the data do not show a clear income effect in either group. The difference between the two groups was also small and not significant (p = 0.842), so income does not appear to matter more for married adults than for unmarried adults.
+
+Health and work were more strongly related to happiness than income. Compared with adults in excellent health, the expected odds of being happy were about 64% lower for adults in fair health and about 84% lower for those in poor health. Unemployed adults had about 70% lower odds of being happy than working adults, holding the other factors constant.
+
+## Methods
+
+We used the 2024 General Social Survey, a nationally representative survey of US adults run by NORC at the University of Chicago. Respondents rated their happiness as very happy, pretty happy or not too happy. We grouped the first two as happy. We compared married adults with all unmarried adults (never married, divorced, separated or widowed). Of the 3,309 respondents, 2,796 answered every question we needed and were included in the analysis.
+
+We used a logistic regression, a model for yes or no outcomes, to estimate how family income relates to the odds of being happy. The model included an interaction between income and marital status, which lets the income effect differ for married and unmarried adults. It also adjusted for self-rated health, age, years of education, sex, race, region, work status and number of children, since these may affect both income and happiness. All estimates use the survey weights, so the results describe US adults rather than only the people surveyed. Checks on the model's fit and robustness are in the technical appendix too.
+
+## Recommendations and Limitations
+
+We recommend three things to the office:
+
+1. **Do not expect income support alone to raise reported happiness.** Cash and tax-credit programmes may still reduce hardship, but they should be judged on those goals rather than on happiness.
+2. **Give weight to health and employment.** Poor health and unemployment were linked to much lower odds of being happy, more than any difference in income.
+3. **Test family-stability programmes before expanding them.** Married adults were clearly happier, but our data cannot show that marriage causes this. A pilot with a built-in evaluation would show whether such programmes actually raise wellbeing.
+
+Three limitations affect how much weight these results can carry. First, the survey measures people at one point in time, so we find associations, not causes. Happier people may also be more likely to marry. Second, happiness is a single self-reported question with three answers, so small changes in wellbeing may not show up. Third, 513 respondents (16%) were left out because of missing answers, mostly family income, and they were somewhat less happy than those included. Our sample may therefore be slightly happier than the full population, although we checked that income and marital status (the two factors this memo focuses on) did not differ clearly between the two groups.
+
+## Closing Summary
+
+In 2024, family income was not clearly linked to happiness for married or unmarried adults, while marital status and health were. Income support may still reduce hardship, but it should not be expected to raise reported happiness on its own. Before changing the allocation of funds between programmes, we recommend that the office fund a follow-up study that tracks the same families over time.
+
+## References
+
+Batra, A., Jackson, K., and Hamad, R. (2023). Effects of the 2021 expanded Child Tax Credit on adults' mental health: A quasi-experimental study. *Health Affairs*, 42(1), 74-82.
+
+Gennetian, L. A., and Gassman-Pines, A. (2024). The effects of the 2021 Child Tax Credit on parents' psychological well-being. NBER Working Paper 32662.
+
+Grover, S., and Helliwell, J. F. (2019). How's life at home? New evidence on marriage and the set point for happiness. *Journal of Happiness Studies*, 20(2), 373-390.
+
+Kahneman, D., and Deaton, A. (2010). High income improves evaluation of life but not emotional well-being. *Proceedings of the National Academy of Sciences*, 107(38), 16489-16493.
+
+Killingsworth, M. A., Kahneman, D., and Mellers, B. (2023). Income and emotional well-being: A conflict resolved. *Proceedings of the National Academy of Sciences*, 120(10), e2208661120.
 
 \newpage
 
@@ -416,66 +604,6 @@ kable(
 ```
 
 ```{r}
-#| label: income-or-by-marital
-#| include: false
-unmarried_design <- update(
-  analysis_design,
-  marital_status = relevel(
-    marital_status,
-    ref = "Not married"
-  )
-)
-
-unmarried_model <- svyglm(
-  formula(happiness_model),
-  design = unmarried_design,
-  family = quasibinomial()
-)
-
-married_income <- summary(happiness_model)$coefficients[
-  "income_10k", 
-]
-
-unmarried_income <- summary(unmarried_model)$coefficients[
-  "income_10k", 
-]
-
-income_results <- rbind(
-  married_income,
-  unmarried_income
-)
-
-critical_value <- qt(
-  0.975,
-  df = happiness_model$df.residual
-)
-
-income_or_table <- tibble(
-  `Marital status` = c("Married", "Not married"),
-  `Income odds ratio` = exp(income_results[, 1]),
-  `95% CI lower` = exp(
-    income_results[, 1] -
-      critical_value * income_results[, 2]
-  ),
-  `95% CI upper` = exp(
-    income_results[, 1] +
-      critical_value * income_results[, 2]
-  ),
-  `P-value` = income_results[, 4]
-)
-
-kable(
-  income_or_table,
-  digits = 3,
-  row.names = FALSE,
-  caption = paste(
-    "Adjusted income odds ratios per $10,000 increase,",
-    "by marital status."
-  )
-)
-```
-
-```{r}
 #| label: model-numbers
 
 # Numbers used in the Model section
@@ -490,78 +618,6 @@ income_or_text <- function(i) {
 ```
 
 In @tbl-or, each extra \$10,000 in income went with about `r round(100 * (or_of("income_10k") - 1), 1)`% higher odds of being happy for married people (OR = `r income_or_text(1)`) and an OR of `r income_or_text(2)` for unmarried people. Both intervals include 1. The interaction is close to 1 (`r sprintf("%.3f", or_of("income_10k:marital_statusNot married"))`, p = `r sprintf("%.3f", interaction_p)`), so we found no evidence that income matters differently by marital status. Health had the strongest link: fair and poor health went with `r round(100 * (1 - or_of("health_statusFair")))`% and `r round(100 * (1 - or_of("health_statusPoor")))`% lower odds than excellent health, and unemployed people had `r round(100 * (1 - or_of("work_statusUnemployed")))`% lower odds than working people. The "not married" odds ratio is at zero income, so the marriage gap is easier to read from @fig-pred-prob.
-
-```{r}
-#| label: fig-pred-prob
-#| fig-cap: "Predicted probability of being happy across family income, by marital status. Lines are averaged over everyone in the analysis sample; shaded bands are 95% confidence intervals."
-#| fig-width: 6.5
-#| fig-height: 2.9
-
-# For each income value and marital status, give everyone in the sample that
-# income and marital status, keep their other characteristics as they are,
-# and take the weighted average of their predicted probabilities. The CI uses
-# the delta method with the survey-adjusted covariance matrix.
-
-model_terms <- delete.response(terms(happiness_model))
-beta <- coef(happiness_model)
-beta_vcov <- vcov(happiness_model)
-pred_weights <- weights(analysis_design) / sum(weights(analysis_design))
-
-average_prediction <- function(income, marital) {
-  # .env$ makes sure we use the function arguments, not the raw `marital`
-  # column that is also in the data
-  new_data <- sample_data |>
-    mutate(
-      income_10k = .env$income,
-      marital_status = factor(.env$marital,
-                              levels = levels(sample_data$marital_status))
-    )
-  X <- model.matrix(model_terms, new_data)
-  p <- plogis(as.vector(X %*% beta))
-  gradient <- colSums(pred_weights * p * (1 - p) * X)
-  se <- sqrt(as.numeric(t(gradient) %*% beta_vcov %*% gradient))
-  estimate <- sum(pred_weights * p)
-  tibble(income_10k = income, marital_status = marital,
-         estimate = estimate,
-         lower = estimate - 1.96 * se,
-         upper = estimate + 1.96 * se)
-}
-
-income_grid <- seq(0, max(sample_data$income_10k), length.out = 40)
-
-predicted_happiness <- expand_grid(
-  income = income_grid,
-  marital = levels(sample_data$marital_status)
-) |>
-  pmap_dfr(average_prediction)
-
-ggplot(predicted_happiness,
-       aes(x = income_10k * 10, y = 100 * estimate,
-           color = marital_status, fill = marital_status)) +
-  geom_ribbon(aes(ymin = 100 * lower, ymax = 100 * upper),
-              alpha = 0.15, color = NA) +
-  geom_line(linewidth = 1) +
-  scale_x_continuous(labels = scales::label_dollar(suffix = "k")) +
-  labs(
-    x = "Family income (inflation-adjusted, thousands of dollars)",
-    y = "Predicted happy (%)",
-    color = "Marital status",
-    fill = "Marital status"
-  ) +
-  theme(legend.position = "bottom")
-
-# Numbers used in the text below
-pred_at <- function(income, marital) {
-  predicted_happiness |>
-    filter(marital_status == marital) |>
-    slice_min(abs(income_10k - income), n = 1) |>
-    pull(estimate)
-}
-married_low      <- 100 * pred_at(2, "Married")
-married_high     <- 100 * pred_at(10, "Married")
-not_married_low  <- 100 * pred_at(2, "Not married")
-not_married_high <- 100 * pred_at(10, "Not married")
-```
 
 @fig-pred-prob holds the other variables fixed. Both lines are nearly flat: from \$20k to \$100k, the predicted share happy moves from `r round(married_low)`% to `r round(married_high)`% for married people and from `r round(not_married_low)`% to `r round(not_married_high)`% for unmarried people. The lines run roughly parallel, matching the interaction test, and married people are higher at every income. The bands widen at the top because few people have high incomes and the GSS caps income at about \$139k.
 
@@ -833,13 +889,13 @@ influence_table <- tibble(
 kable(influence_table, booktabs = TRUE, escape = FALSE, align = "lrr")
 ```
 
-**Influential points.** The largest Cook's distance was 0.012, far below 0.5 (@fig-cooks). Refitting without the ten most influential respondents (@tbl-influence) moved the income odds ratios up slightly (1.012 to 1.049 for married and 1.005 to 1.040 for unmarried people), but both intervals still included 1. The not-married odds ratio barely changed (0.407 vs. 0.406) and the interaction stayed non-significant (p = 0.809), so no small group of respondents drives our conclusions.
+**Influential points.** The largest Cook's distance was 0.012, far below 0.5 (@fig-cooks). This standard calculation treats the survey-weighted model as an ordinary logistic regression and does not account for the survey design, so we use it as an approximate check. Refitting without the ten most influential respondents (@tbl-influence) moved the income odds ratios up slightly (1.012 to 1.049 for married and 1.005 to 1.040 for unmarried people), but both intervals still included 1. The not-married odds ratio barely changed (0.407 vs. 0.406) and the interaction stayed non-significant (p = 0.809), so no small group of respondents drives our conclusions.
 
 ## Limitations and Next Steps
 
 The GSS is a one-time snapshot, so we can only describe associations. Happier people may be more likely to marry or earn more, not just the other way around. Health is the strongest predictor, but poor health may partly result from low income, so adjusting for it may hide some of the income effect. Refitting without health would show how much of the income link runs through it.
 
-Income comes from brackets and is capped at about \$139k, so we can't say much about high earners. Combining very happy with pretty happy throws away information; an ordinal logistic model would keep all three answers. We also grouped widowed, divorced, separated, and never-married people together, and the GSS marital question does not separate cohabiting couples from single people.
+Income comes from brackets and is capped at about \$139k, so we cannot say much about high earners. Combining very happy with pretty happy throws away information; an ordinal logistic model would keep all three answers. We also grouped widowed, divorced, separated, and never-married people together, and the GSS marital question does not separate cohabiting couples from single people.
 
 Finally, `r n_excluded` respondents were dropped for missing answers, mostly income. Multiple imputation could keep them in. Pooling several GSS years would add people at both ends of the income range and give more power to detect a small interaction.
 
