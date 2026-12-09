@@ -452,6 +452,141 @@ kable(
 ```
 
 ```{r}
+#| label: tbl-included-excluded
+#| tbl-cap: "Comparison of respondents included in the model and respondents excluded for missing answers. Values are survey-weighted means or percentages. For excluded respondents, each row uses only those who answered that question. P-values come from survey-weighted logistic regressions of exclusion on each characteristic."
+
+# Splitting respondents into included and excluded
+included_data <- filter(gss_clean, complete_case)
+excluded_data <- filter(gss_clean, !complete_case)
+
+# Weighted mean among those who answered
+mean_answered <- function(df, variable) {
+  weighted.mean(df[[variable]], df$wtssps, na.rm = TRUE)
+}
+
+# Weighted percentage among those who answered
+share_answered <- function(df, variable, level) {
+  answered <- !is.na(df[[variable]])
+  100 * sum(df$wtssps[answered & df[[variable]] == level]) /
+    sum(df$wtssps[answered])
+}
+
+# Formatting p-values
+format_p <- function(p) {
+  p <- as.numeric(p)
+  if_else(p < 0.001, "<0.001", sprintf("%.3f", p))
+}
+
+# Marking who was excluded
+comparison_design <- update(gss_design, excluded = as.numeric(!complete_case))
+
+# Testing each characteristic with a survey-weighted logistic regression
+p_happy <- regTermTest(
+  svyglm(excluded ~ happy_bin, design = subset(comparison_design, !is.na(happy_bin)), family = quasibinomial()),
+  ~happy_bin
+)$p
+p_income <- regTermTest(
+  svyglm(excluded ~ income_10k, design = subset(comparison_design, !is.na(income_10k)), family = quasibinomial()),
+  ~income_10k
+)$p
+p_marital <- regTermTest(
+  svyglm(excluded ~ marital_status, design = subset(comparison_design, !is.na(marital_status)), family = quasibinomial()),
+  ~marital_status
+)$p
+p_health <- regTermTest(
+  svyglm(excluded ~ health_status, design = subset(comparison_design, !is.na(health_status)), family = quasibinomial()),
+  ~health_status
+)$p
+p_age <- regTermTest(
+  svyglm(excluded ~ age, design = subset(comparison_design, !is.na(age)), family = quasibinomial()),
+  ~age
+)$p
+p_educ <- regTermTest(
+  svyglm(excluded ~ educ, design = subset(comparison_design, !is.na(educ)), family = quasibinomial()),
+  ~educ
+)$p
+p_children <- regTermTest(
+  svyglm(excluded ~ childs, design = subset(comparison_design, !is.na(childs)), family = quasibinomial()),
+  ~childs
+)$p
+p_sex <- regTermTest(
+  svyglm(excluded ~ sex_group, design = subset(comparison_design, !is.na(sex_group)), family = quasibinomial()),
+  ~sex_group
+)$p
+p_race <- regTermTest(
+  svyglm(excluded ~ race_group, design = subset(comparison_design, !is.na(race_group)), family = quasibinomial()),
+  ~race_group
+)$p
+p_region <- regTermTest(
+  svyglm(excluded ~ census_region, design = subset(comparison_design, !is.na(census_region)), family = quasibinomial()),
+  ~census_region
+)$p
+p_work <- regTermTest(
+  svyglm(excluded ~ work_status, design = subset(comparison_design, !is.na(work_status)), family = quasibinomial()),
+  ~work_status
+)$p
+
+# Row for a numeric characteristic
+numeric_row <- function(variable, label, p, scale = 1) {
+  tibble(
+    Characteristic = label,
+    Included = sprintf("%.1f", scale * mean_answered(included_data, variable)),
+    Excluded = sprintf("%.1f", scale * mean_answered(excluded_data, variable)),
+    `Excluded who answered` = as.character(sum(!is.na(excluded_data[[variable]]))),
+    `P-value` = format_p(p)
+  )
+}
+
+# Rows for a categorical characteristic
+factor_rows <- function(variable, label, p) {
+  levels_list <- levels(gss_clean[[variable]])
+  bind_rows(
+    tibble(
+      Characteristic = label,
+      Included = "",
+      Excluded = "",
+      `Excluded who answered` = as.character(sum(!is.na(excluded_data[[variable]]))),
+      `P-value` = format_p(p)
+    ),
+    tibble(
+      Characteristic = paste0("\\quad ", levels_list),
+      Included = sprintf("%.1f", map_dbl(levels_list, ~ share_answered(included_data, variable, .x))),
+      Excluded = sprintf("%.1f", map_dbl(levels_list, ~ share_answered(excluded_data, variable, .x))),
+      `Excluded who answered` = "",
+      `P-value` = ""
+    )
+  )
+}
+
+inclusion_table <- bind_rows(
+  tibble(
+    Characteristic = "Respondents (n)",
+    Included = as.character(nrow(included_data)),
+    Excluded = as.character(nrow(excluded_data)),
+    `Excluded who answered` = "",
+    `P-value` = ""
+  ),
+  numeric_row("happy_bin", "Happy (\\%)", p_happy, scale = 100),
+  numeric_row("income_10k", "Family income (\\$10,000s), mean", p_income),
+  factor_rows("marital_status", "Marital status (\\%)", p_marital),
+  factor_rows("health_status", "Self-rated health (\\%)", p_health),
+  numeric_row("age", "Age (years), mean", p_age),
+  numeric_row("educ", "Education (years), mean", p_educ),
+  numeric_row("childs", "Number of children, mean", p_children),
+  factor_rows("sex_group", "Sex (\\%)", p_sex),
+  factor_rows("race_group", "Race (\\%)", p_race),
+  factor_rows("census_region", "Census region (\\%)", p_region),
+  factor_rows("work_status", "Work status (\\%)", p_work)
+)
+
+kable(inclusion_table, booktabs = TRUE, escape = FALSE, align = "lrrrr")
+```
+
+Of the 3,309 respondents in the 2024 survey, 513 (16%) were missing at least one model variable and were excluded from the analysis. Family income was the most common missing answer, with 378 respondents not reporting it. @tbl-included-excluded compares these excluded respondents with the 2,796 respondents kept in the model. The two groups were similar in marital status, family income, self-rated health, age, number of children, sex and census region. Excluded respondents were less often happy (74.0% vs. 80.7%, p = 0.040) and had slightly fewer years of education (13.5 vs. 14.1, p = 0.020). They were also more often in the Other race group (21.3% vs. 14.3%, p = 0.028) and less often working (51.4% vs. 61.8%, p = 0.005).
+
+Because the excluded respondents were less happy, the share of happy adults in our analysis sample is likely slightly higher than in the full survey. The two main predictors, family income and marital status, did not differ clearly between the groups. However, only 135 excluded respondents reported their income, so the income comparison is less certain. We therefore expect the exclusions to have a limited effect on the estimated income and marital status associations, but our results may not fully represent adults who chose not to report their income.
+
+```{r}
 vif_results <- car::vif(happiness_model)
 
 kable(
